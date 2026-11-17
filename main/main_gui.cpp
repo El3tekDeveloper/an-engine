@@ -257,7 +257,7 @@ int main() {
     Mesh car_mesh = Mesh(filepath, vertices, indices, submeshes);
 
     StyleBox stylebox;
-    stylebox.load<StyleBox>("assets://stylebox_test.res");
+    stylebox.load("assets://stylebox_test.res");
 
     GameObject panel = scene.create_game_object();
     panel.add_component<Panel>(stylebox);

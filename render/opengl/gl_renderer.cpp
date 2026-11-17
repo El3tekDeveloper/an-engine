@@ -34,6 +34,7 @@ struct GLContext {
     GLint sprite_uv_rect_loc;
     GLint sprite_transform_loc;
     GLint sprite_tint_loc;
+    GLint sprite_nearest_loc;
 
     GLuint gizmo_program_id;
     GLint gizmo_camera_loc;
@@ -116,6 +117,7 @@ bool Renderer::init(BumpAllocator* transient_storage) {
     context.sprite_uv_rect_loc = glGetUniformLocation(context.sprite_program_id, "uv_rect");
     context.sprite_transform_loc = glGetUniformLocation(context.sprite_program_id, "sprite_transform");
     context.sprite_tint_loc = glGetUniformLocation(context.sprite_program_id, "tint_color");
+    context.sprite_nearest_loc = glGetUniformLocation(context.sprite_program_id, "nearest_filter");
 
     context.stylebox_program_id = create_program("stylebox.vert", "stylebox.frag", {StyleBox::get_gpu_handle()}, *transient_storage);
     if (!context.stylebox_program_id) return false;
@@ -228,11 +230,11 @@ void Renderer::render(ViewPort& viewport, RenderData& render_data) {
             if (!sprite || !sprite->is_valid()) continue;
 
             Vector2 uv_min, uv_max;
-            sprite->get_uv_rect(uv_min, uv_max);
+            sprite->get_region_uv(sprite_instance.region, uv_min, uv_max);
 
-            Vector2 size = sprite->get_size();
+            Vector2 size = sprite->get_region_size(sprite_instance.region);
             Vector2 offset(-sprite->pivot.x * size.x, -sprite->pivot.y * size.y);
-
+            
             if (sprite_instance.flip_x) { size.x = -size.x; offset.x = -offset.x; }
             if (sprite_instance.flip_y) { size.y = -size.y; offset.y = -offset.y; }
 
@@ -242,6 +244,9 @@ void Renderer::render(ViewPort& viewport, RenderData& render_data) {
             glUniform4f(context.sprite_tint_loc,
                 sprite_instance.color.r, sprite_instance.color.g,
                 sprite_instance.color.b, sprite_instance.color.a);
+
+            glUniform1i(context.sprite_nearest_loc,
+                sprite->texture->get_filter() == TextureFilter::Nearest);
 
             sprite->texture->bind(0);
             glDrawArrays(GL_TRIANGLES, 0, 6);
@@ -280,7 +285,7 @@ void Renderer::render(ViewPort& viewport, RenderData& render_data) {
     }
     
     const auto& gizmos = Gizmo::get_commands();
-    if (!gizmos.empty()) {
+    if (!gizmos.empty() and Gizmo::is_visible) {
         glDisable(GL_DEPTH_TEST);
         glUseProgram(context.gizmo_program_id);
         glUniformMatrix4fv(context.gizmo_camera_loc, 1, GL_TRUE, render_data.camera->matrix.data());
@@ -288,8 +293,8 @@ void Renderer::render(ViewPort& viewport, RenderData& render_data) {
         for (const GizmoCommand& cmd : gizmos) {
             std::visit([&](const auto& props) {
                 using T = std::decay_t<decltype(props)>;
-                if constexpr (std::is_same_v<T, GizmoCommand::Rect>) {
-                    glUniform4f(context.gizmo_rect_loc, props.pos.x, props.pos.y, props.size.x, props.size.y);
+                if constexpr (std::is_same_v<T, Rect>) {
+                    glUniform4f(context.gizmo_rect_loc, props.position.x, props.position.y, props.size.x, props.size.y);
                 }
                 else if constexpr (std::is_same_v<T, GizmoCommand::Line>) {
                     glUniform4f(context.gizmo_rect_loc, props.from.x, props.from.y, props.to.x, props.to.y);
@@ -359,6 +364,7 @@ void Renderer::destroy() {
     glDeleteProgram(context.mesh_program_id);
     glDeleteProgram(context.sprite_program_id);
     glDeleteProgram(context.stylebox_program_id);
+    glDeleteProgram(context.gizmo_program_id);
 
     initialized = false;
 }

@@ -1,9 +1,10 @@
 #pragma once
 #include "core/math/vector_convert.h"
+#include "core/math/vector_ops.h"
 #include <cmath>
 #include <functional>
 
-struct [[nodiscard]] alignas(16) Vector4 {
+struct [[nodiscard]] alignas(16) Vector4 : VectorOps<Vector4, 4> {
     enum Axis {
         X = 0,
         Y = 1,
@@ -55,7 +56,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
 
     // Arithmetic
     constexpr Vector4 operator+(const Vector4& v) const {
-        return {x + v.x, y + v.y, z + v.z, + v.w};
+        return {x + v.x, y + v.y, z + v.z, w + v.w};
     }
 
     constexpr Vector4 operator-(const Vector4& v) const {
@@ -74,6 +75,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
         x += v.x;
         y += v.y;
         z += v.z;
+        w += v.w;
         return *this;
     }
 
@@ -81,6 +83,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
         x -= v.x;
         y -= v.y;
         z -= v.z;
+        w -= v.w;
         return *this;
     }
 
@@ -88,6 +91,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
         x *= s;
         y *= s;
         z *= s;
+        w *= s;
         return *this;
     }
 
@@ -95,6 +99,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
         x /= s;
         y /= s;
         z /= s;
+        w /= s;
         return *this;
     }
 
@@ -104,7 +109,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
 
     // Compare
     constexpr bool operator==(const Vector4& v) const {
-        return x == v.x && y == v.y && z == v.z;
+        return x == v.x && y == v.y && z == v.z && w == v.w;
     }
 
     constexpr bool operator!=(const Vector4& v) const {
@@ -113,7 +118,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
 
     // Math
     float length_squared() const {
-        return x*x + y*y + z*z;
+        return x*x + y*y + z*z + w*w;
     }
 
     float length() const {
@@ -127,6 +132,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
         x /= len;
         y /= len;
         z /= len;
+        w /= len;
     }
 
     Vector4 normalized() const {
@@ -144,7 +150,7 @@ struct [[nodiscard]] alignas(16) Vector4 {
     }
 
     float dot(const Vector4& v) const {
-        return x*v.x + y*v.y + z*v.z;
+        return x*v.x + y*v.y + z*v.z + w*v.w;
     }
 
     Vector4 cross(const Vector4& v) const {
@@ -162,18 +168,6 @@ struct [[nodiscard]] alignas(16) Vector4 {
 
     Vector4 direction_to(const Vector4& v) const {
         return (v - *this).normalized();
-    }
-
-    Vector4 lerp(
-        const Vector4& to,
-        float t
-    ) const {
-        return {
-            x + (to.x - x) * t,
-            y + (to.y - y) * t,
-            z + (to.z - z) * t,
-            w + (to.w - w) * t
-        };
     }
 
     Axis min_axis() const {

@@ -3,6 +3,11 @@
 #pragma once
 #include "tools/reflector/runtime/type_registry.h"
 
+// @@BEGIN 0/resources/sprite_atlas.h
+#include "resources/sprite_atlas.h"
+template<> struct has_reflection<SpriteAtlas> : std::true_type {};
+// @@END
+
 // @@BEGIN 0/resources/style_box.h
 #include "resources/style_box.h"
 template<> struct has_reflection<StyleBox> : std::true_type {};
@@ -48,6 +53,37 @@ template<> struct has_reflection<Transform> : std::true_type {};
 template<> struct has_reflection<AABB> : std::true_type {};
 #include "scene2/systems/physics_system.h"
 template<> struct has_reflection<RigidBody> : std::true_type {};
+// @@END
+
+// @@BEGIN 1/resources/sprite_atlas.h
+// SpriteAtlas
+
+template<>
+inline TypeClass* get_class_impl<SpriteAtlas>() {
+    static TypeClass c("SpriteAtlas", sizeof(SpriteAtlas));
+    static bool initialized = false;
+    if (initialized) return &c;
+    initialized = true;
+
+    c.get_impl = []() -> TypeClass* { return get_class_impl<SpriteAtlas>(); };
+    c.create_instance = []() -> void* { return new SpriteAtlas(); };
+
+    c.parent_type = static_cast<TypeClass*>(get_type_by_name("Resource"));
+
+
+    return &c;
+}
+
+namespace {
+    struct SpriteAtlas_AutoRegister {
+        SpriteAtlas_AutoRegister() {
+            register_type<SpriteAtlas>(get_class_impl<SpriteAtlas>());
+        }
+    };
+    inline SpriteAtlas_AutoRegister SpriteAtlas_auto_register_instance;
+}
+
+
 // @@END
 
 // @@BEGIN 1/resources/style_box.h
@@ -201,6 +237,8 @@ inline TypeClass* get_class_impl<Camera>() {
         f.type = get_type<CameraType>();
         if (f.type) f.type->set_name(_ftype_type);
         else LOG_ERROR("reflect: field 'type' of Camera has unresolved type");
+        f.meta["enum_names"] = std::vector<std::string>{"Perspective", "Orthographic", };
+        f.meta["enum_values"] = std::vector<int64_t>{0, 1, };
         c.get_fields().push_back(f);
     }
     {
@@ -554,13 +592,24 @@ inline TypeClass* get_class_impl<SpriteRenderer>() {
 
     {
         static const std::string_view _fname_sprite = "sprite";
-        static const std::string_view _ftype_sprite = "Sprite *";
+        static const std::string_view _ftype_sprite = "const Sprite *";
         Field f;
         f.name = _fname_sprite;
         f.offset = offsetof(SpriteRenderer, sprite);
-        f.type = get_type<Sprite *>();
+        f.type = get_type<const Sprite *>();
         if (f.type) f.type->set_name(_ftype_sprite);
         else LOG_ERROR("reflect: field 'sprite' of SpriteRenderer has unresolved type");
+        c.get_fields().push_back(f);
+    }
+    {
+        static const std::string_view _fname_region = "region";
+        static const std::string_view _ftype_region = "Rect";
+        Field f;
+        f.name = _fname_region;
+        f.offset = offsetof(SpriteRenderer, region);
+        f.type = get_type<Rect>();
+        if (f.type) f.type->set_name(_ftype_region);
+        else LOG_ERROR("reflect: field 'region' of SpriteRenderer has unresolved type");
         c.get_fields().push_back(f);
     }
     {

@@ -2,7 +2,15 @@
 #include "core/math/matrix4.h"
 #include "resources/material.h"
 #include "resources/vertex.h"
+#include "resources/resource_manager.h"
+#include "resources/resource.h"
+#include <algorithm>
+#include <array>
+#include <map>
+#include <sstream>
+#include <string>
 #include <cstdint>
+#include <filesystem>
 #include <vector>
 
 struct SubMesh {
@@ -19,23 +27,42 @@ public:
 
     explicit Mesh(std::string name, std::vector<Vertex> vertices, std::vector<uint32_t> indices, std::vector<SubMesh> submeshes = {})
         : name(name), vertices(vertices), indices(indices), submeshes(submeshes) {
-        if (this->submeshes.empty()) {
-            this->submeshes.push_back({
-                .index_offset = 0,
-                .index_count = (uint32_t)this->indices.size(),
-                .material_index = 0
-            });
-        }
-
-        bounding_radius = 0.0f;
-        for (const Vertex& vertex : this->vertices) {
-            bounding_radius = std::max(bounding_radius, vertex.position.length());
-        }
+        finalize();
     }
 
     Mesh() = default;
     ~Mesh() {};
-    
+
+    bool load(const std::string& file_path) {
+        if (const Mesh* source = find_builtin(file_path)) {
+            *this = *source;
+            return true;
+        }
+
+        bool ok = file_path.ends_with(".obj") ? load_obj(file_path) : Resource::load(file_path);
+        if (!ok) return false;
+
+        path = file_path;
+        finalize();
+        return true;
+    }
+
+    resource_file::TextFields text_fields() const {
+        auto* self = const_cast<Mesh*>(this);
+        return {
+            { "name",      get_type<std::string>(),           &self->name },
+            { "vertices",  get_type<std::vector<Vertex>>(),   &self->vertices },
+            { "indices",   get_type<std::vector<uint32_t>>(), &self->indices },
+            { "submeshes", get_type<std::vector<SubMesh>>(),  &self->submeshes },
+        };
+    }
+
+    bool from_inline(std::string_view text) {
+        if (!Resource::from_inline(text)) return false;
+        finalize();
+        return true;
+    }
+
     std::string name;
 
     std::vector<Vertex> vertices;
@@ -43,6 +70,119 @@ public:
     std::vector<SubMesh> submeshes;
 
     float bounding_radius = 0.0f;
+
+private:
+    static const Mesh* find_builtin(const std::string& file_path) {
+        if (file_path == "mesh://cube") return &Cube;
+        if (file_path == "mesh://sphere") return &Sphere;
+        if (file_path == "mesh://capsule") return &Capsule;
+        return nullptr;
+    }
+
+    static Mesh builtin(std::string builtin_path, Mesh mesh) {
+        mesh.path = std::move(builtin_path);
+        return mesh;
+    }
+
+    void finalize() {
+        if (submeshes.empty() && !indices.empty()) {
+            submeshes.push_back({
+                .index_offset = 0,
+                .index_count = (uint32_t)indices.size(),
+                .material_index = 0
+            });
+        }
+
+        bounding_radius = 0.0f;
+        for (const Vertex& vertex : vertices) {
+            bounding_radius = std::max(bounding_radius, vertex.position.length());
+        }
+    }
+
+    bool load_obj(const std::string& file_path) {
+        if (!IO::exists(file_path)) {
+            LOG_ERROR("Mesh file '{}' does not exist", file_path);
+            return false;
+        }
+
+        std::vector<Vector3> positions, normals;
+        std::vector<Vector2> uvs;
+        std::map<std::array<int, 3>, uint32_t> unique;
+        std::map<std::string, uint32_t> materials;
+
+        vertices.clear();
+        indices.clear();
+        submeshes.clear();
+        name = std::filesystem::path(file_path).stem().string();
+
+        auto close_submesh = [&]() {
+            if (!submeshes.empty()) submeshes.back().index_count = (uint32_t)indices.size() - submeshes.back().index_offset;
+        };
+        auto resolve_index = [](int index, size_t count) {
+            return index < 0 ? (int)count + index : index - 1;
+        };
+
+        std::istringstream in(IO::read_file(file_path));
+        std::string line;
+        while (std::getline(in, line)) {
+            std::istringstream words(line);
+            std::string tag;
+            words >> tag;
+
+            if (tag == "v") {
+                Vector3 p; words >> p.x >> p.y >> p.z; positions.push_back(p);
+            } else if (tag == "vn") {
+                Vector3 n; words >> n.x >> n.y >> n.z; normals.push_back(n);
+            } else if (tag == "vt") {
+                Vector2 t; words >> t.x >> t.y; uvs.push_back(t);
+            } else if (tag == "usemtl") {
+                std::string material; words >> material;
+                auto [it, added] = materials.emplace(material, (uint32_t)materials.size());
+                close_submesh();
+                submeshes.push_back({ .index_offset = (uint32_t)indices.size(), .index_count = 0, .material_index = it->second });
+            } else if (tag == "f") {
+                std::vector<uint32_t> face;
+                std::string corner;
+                while (words >> corner) {
+                    std::array<int, 3> key = { -1, -1, -1 };
+                    std::istringstream parts(corner);
+                    std::string part;
+                    for (int i = 0; i < 3 && std::getline(parts, part, '/'); ++i)
+                        if (!part.empty()) key[i] = std::stoi(part);
+
+                    key[0] = resolve_index(key[0], positions.size());
+                    key[1] = key[1] == -1 ? -1 : resolve_index(key[1], uvs.size());
+                    key[2] = key[2] == -1 ? -1 : resolve_index(key[2], normals.size());
+                    if (key[0] < 0 || key[0] >= (int)positions.size()) {
+                        LOG_ERROR("Mesh '{}': face index out of range", file_path);
+                        return false;
+                    }
+
+                    auto [it, added] = unique.emplace(key, (uint32_t)vertices.size());
+                    if (added) {
+                        Vertex vertex;
+                        vertex.position = positions[key[0]];
+                        if (key[1] >= 0 && key[1] < (int)uvs.size()) vertex.uv = uvs[key[1]];
+                        if (key[2] >= 0 && key[2] < (int)normals.size()) vertex.normal = normals[key[2]];
+                        vertices.push_back(vertex);
+                    }
+                    face.push_back(it->second);
+                }
+                for (size_t i = 1; i + 1 < face.size(); ++i) {
+                    indices.push_back(face[0]);
+                    indices.push_back(face[i]);
+                    indices.push_back(face[i + 1]);
+                }
+            }
+        }
+        close_submesh();
+
+        if (indices.empty()) {
+            LOG_ERROR("Mesh '{}' has no faces", file_path);
+            return false;
+        }
+        return true;
+    }
 };
 
 struct MeshInstance {
@@ -51,7 +191,7 @@ struct MeshInstance {
     std::vector<Material*> materials = {};
 };
 
-inline Mesh Mesh::Cube = Mesh(
+inline Mesh Mesh::Cube = Mesh::builtin("mesh://cube", Mesh(
     "Cube",
     {
         // Front  (normal  0, 0, 1)
@@ -93,7 +233,7 @@ inline Mesh Mesh::Cube = Mesh(
         16, 17, 18,  16, 18, 19,
         20, 21, 22,  20, 22, 23,
     }
-);
+));
 
 inline Mesh Mesh::Sphere = []() {
     std::vector<Vertex> vertices;
@@ -140,7 +280,7 @@ inline Mesh Mesh::Sphere = []() {
         }
     }
 
-    return Mesh("Sphere", vertices, indices);
+    return builtin("mesh://sphere", Mesh("Sphere", vertices, indices));
 }();
 
 inline Mesh Mesh::Capsule = []() {
@@ -202,5 +342,5 @@ inline Mesh Mesh::Capsule = []() {
         }
     }
 
-    return Mesh("Capsule", vertices, indices);
+    return builtin("mesh://capsule", Mesh("Capsule", vertices, indices));
 }();

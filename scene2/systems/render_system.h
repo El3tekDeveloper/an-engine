@@ -48,7 +48,6 @@ public:
 
             camera_data.matrix = projection * view;
 
-            Camera::s_active_camera = active_camera;
             active_camera->inverse_view_projection = camera_data.matrix.inversed();
             active_camera->viewport = viewport;
             
@@ -68,8 +67,9 @@ public:
             MeshRenderer& renderer = scene.get_component<MeshRenderer>(entity);
 
             if (camera_transform) {
-                Vector3 to_object = transform.position - camera_transform->position;
-                float max_scale = std::max({ transform.scale.x, transform.scale.y, transform.scale.z });
+                Vector3 to_object = transform.get_world_position() - camera_transform->get_world_position();
+                Vector3 scale = transform.get_lossy_scale();
+                float max_scale = std::max({ scale.x, scale.y, scale.z });
                 float radius = renderer.mesh->bounding_radius * max_scale;
                 float reach = far_plane_sq + radius * radius;
                 if (to_object.dot(to_object) > reach) continue;
@@ -95,10 +95,11 @@ public:
             SpriteRenderer& renderer = scene.get_component<SpriteRenderer>(entity);
             Transform& transform = scene.get_component<Transform>(entity);
 
-            if (!renderer.sprite) continue;
+            if (!renderer.sprite || !renderer.visible) continue;
 
             rd.sprite_instances.push_back(SpriteInstance{
                 renderer.sprite,
+                renderer.get_rect(),
                 transform.get_world_matrix(),
                 renderer.color,
                 renderer.flip_x,
@@ -114,7 +115,7 @@ public:
         for (auto entity : scene.get_registry().view<Transform, Panel>()) {
             Panel& panel = scene.get_component<Panel>(entity);
             Transform& transform = scene.get_component<Transform>(entity);
-            
+
             if (!panel.style_box) continue;
 
             rd.panel_instances.push_back(PanelInstance{

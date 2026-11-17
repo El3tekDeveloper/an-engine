@@ -50,6 +50,10 @@ struct [[nodiscard]] Quaternion {
         explicit EulerAngles(Quaternion* q)
             : owner(q), x{ this, 0 }, y{ this, 1 }, z{ this, 2 } {}
 
+        // Holds pointers into itself and its Quaternion, so a copy would point at the original.
+        EulerAngles(const EulerAngles&) = delete;
+        EulerAngles& operator=(const EulerAngles&) = delete;
+
     private:
         Quaternion* owner;
         float _pitch{};

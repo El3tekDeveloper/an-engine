@@ -3,6 +3,7 @@
 #include "core/math/vector2.h"
 #include "resources/gpu_types.h"
 #include "resources/resource.h"
+#include "resources/resource_manager.h"
 #include "resources/texture.h"
 #include <cstdint>
 
@@ -23,10 +24,27 @@ public:
     Material() = default;
     ~Material() = default;
 
-    Texture* albedo_texture;
-    Texture* normal_texture;
-    Texture* metalrough_texture;
-    Texture* emissive_texture;
+    resource_file::TextFields text_fields() const {
+        auto* self = const_cast<Material*>(this);
+        return {
+            { "albedo_texture",     get_type<Texture*>(), &self->albedo_texture },
+            { "normal_texture",     get_type<Texture*>(), &self->normal_texture },
+            { "metalrough_texture", get_type<Texture*>(), &self->metalrough_texture },
+            { "emissive_texture",   get_type<Texture*>(), &self->emissive_texture },
+            { "albedo_factor",      get_type<Color>(),    &self->albedo_factor },
+            { "emissive_factor",    get_type<Color>(),    &self->emissive_factor },
+            { "uv_scale",           get_type<Vector2>(),  &self->uv_scale },
+            { "uv_offset",          get_type<Vector2>(),  &self->uv_offset },
+            { "metallic_roughness", get_type<Vector2>(),  &self->metallic_roughness },
+            { "flags",              get_type<uint32_t>(), &self->flags },
+        };
+    }
+
+
+    Texture* albedo_texture = nullptr;
+    Texture* normal_texture = nullptr;
+    Texture* metalrough_texture = nullptr;
+    Texture* emissive_texture = nullptr;
 
     Color albedo_factor = Color::White;
     Color emissive_factor = Color::Black;

@@ -7,6 +7,8 @@ constexpr float PI = 3.14159265358979323846f;
 constexpr float M_PI_F = 3.14159265358979323846f;
 constexpr float TAU = 2.0f * PI;
 constexpr float EPSILON = 1e-5f;
+constexpr float RAD2DEG = 180.0f / PI;
+constexpr float DEG2RAD = PI / 180.0f;
 
 constexpr float to_radians(float degrees) {
     return degrees * (PI / 180.0f);

@@ -20,13 +20,15 @@ struct EntityRecord {
     
     Entity parent = entity::INVALID;
     std::vector<Entity> children;
+
+    bool active = true;
 };
 
 class Scene {
 public:
     Scene() = default;
-    virtual ~Scene() = default;
-    
+    virtual ~Scene();
+
     virtual void initialize();
     virtual void update();
     virtual void draw(ViewPort& viewport, RenderData& render_data);
@@ -39,6 +41,10 @@ public:
 
     Entity create_entity();  
     void destroy(Entity id);
+    bool is_alive(Entity id) const {
+        uint32_t index = entity::index(id);
+        return index < entities.size() && entities[index].id == id;
+    }
 
     GameObject create_game_object();
     void destroy(GameObject game_object);
@@ -55,7 +61,6 @@ public:
     template<typename T>
     bool has_component(Entity id) const;
 
-    // For code that does not know the component's type, like saving. The entity must have it.
     Component* get_component(Entity id, ComponentType type);
 
     template<typename T>
@@ -64,6 +69,10 @@ public:
     void set_parent(Entity child, Entity parent);
     void remove_parent(Entity child);
     Entity get_parent(Entity child) const;
+    
+    void set_active(Entity entity, bool value);
+    bool is_active(Entity entity) const;
+    
     const std::vector<Entity>& get_children(Entity parent) const;
  
     template<typename Fn>
@@ -75,8 +84,10 @@ public:
     ecs::Registry& get_registry() const { return *registry; }
 
 private:
+    void destruct_components(uint32_t index, const ComponentMask& mask);
+
     bool initialized = false;
-    
+
     std::vector<EntityRecord> entities;
     std::vector<Entity> free_entities;
     std::vector<std::unique_ptr<ComponentPool>> component_pools;
@@ -103,6 +114,9 @@ T& Scene::assign_component(Entity id, TArgs&&... args) {
 
     if (component_pools[component_id] == nullptr)
         component_pools[component_id] = std::make_unique<ComponentPool>(sizeof(T));
+
+    if (entities[entity::index(id)].mask.test(component_id))
+        get_component<T>(id).~T();
 
     T* raw = new (component_pools[component_id]->get(entity::index(id)))
         T(std::forward<TArgs>(args)...);
@@ -133,10 +147,12 @@ bool Scene::has_component(Entity id) const {
 
 template<typename T>
 void Scene::remove_component(Entity id) {
-    if (entities[entity::index(id)].id != id)
+    auto component_id = type_id<T>();
+    if (!is_alive(id) || !entities[entity::index(id)].mask.test(component_id))
         return;
 
-    entities[entity::index(id)].mask.reset(type_id<T>());
+    entities[entity::index(id)].mask.reset(component_id);
+    static_cast<T*>(component_pools[component_id]->get(entity::index(id)))->~T();
 }
 
 template<typename Fn>

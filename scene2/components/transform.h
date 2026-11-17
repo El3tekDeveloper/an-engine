@@ -1,11 +1,12 @@
 #pragma once
 #include <cmath>
+#include <concepts>
+#include <type_traits>
 #include "core/math/matrix4.h"
 #include "core/math/quaternion.h"
 #include "core/math/vector3.h"
 #include "scene2/component.h"
 #include "scene2/scene.h"
-#include "scene2/registry.h"
 
 namespace transform_detail {
     inline Vector3 mul(const Vector3& a, const Vector3& b) {
@@ -55,8 +56,10 @@ struct [[export]] Transform : public Component {
     static Matrix4 transform_to_matrix(const Transform& transform);
 
     const Transform* get_parent_transform() const {
+        if (!owner_scene) return nullptr;
+
         Entity parent = owner_scene->get_parent(owner);
-        if (!entity::is_valid(parent) || !owner_scene->get_registry().has<Transform>(parent))
+        if (!owner_scene->is_alive(parent) || !owner_scene->has_component<Transform>(parent))
             return nullptr;
         return &owner_scene->get_component<Transform>(parent);
     }
@@ -73,14 +76,6 @@ struct [[export]] Transform : public Component {
 
     Transform get_local_transform() const {
         return *this;
-    }
-
-    Transform get_global_transform() const {
-        Transform result = *this;
-        result.position = get_world_position();
-        result.rotation = get_world_rotation();
-        result.scale    = get_lossy_scale();
-        return result;
     }
 
     Vector3 get_world_position() const {
@@ -108,6 +103,11 @@ struct [[export]] Transform : public Component {
     Vector3 get_lossy_scale() const {
         const Transform* p = get_parent_transform();
         return p ? transform_detail::mul(p->get_lossy_scale(), scale) : scale;
+    }
+
+    void set_lossy_scale(const Vector3& world_scale) {
+        const Transform* p = get_parent_transform();
+        scale = p ? transform_detail::div(world_scale, p->get_lossy_scale()) : world_scale;
     }
 
     inline Vector3 right() const { return get_world_rotation().rotate(Vector3::Right); }
@@ -186,6 +186,60 @@ struct [[export]] Transform : public Component {
     }
     void look_at(const Transform& target, const Vector3& world_up = Vector3::Up) {
         look_at(target.get_world_position(), world_up);
+    }
+};
+
+struct GlobalTransform {
+    template<typename T, T (Transform::*Get)() const, void (Transform::*Set)(const T&)>
+    struct Property {
+        explicit Property(Transform* transform) : transform(transform) {}
+        Property(const Property&) = default;
+        
+        T get() const { return (transform->*Get)(); }
+        operator T() const { return get(); }
+        
+        template<typename U> requires (!std::same_as<U, T> && std::is_convertible_v<T, U>)
+            operator U() const { return get(); }
+        
+        Property& operator=(const T& value) {
+            (transform->*Set)(value);
+            return *this;
+        }
+        Property& operator=(const Property& other) { return *this = other.get(); }
+        
+        template<typename V> Property& operator+=(const V& v) { return *this = get() + v; }
+        template<typename V> Property& operator-=(const V& v) { return *this = get() - v; }
+        template<typename V> Property& operator*=(const V& v) { return *this = get() * v; }
+        template<typename V> Property& operator/=(const V& v) { return *this = get() / v; }
+        
+    private:
+        Transform* transform;
+    };
+    
+    explicit GlobalTransform(Transform& transform)
+        : position(&transform), rotation(&transform), scale(&transform) {}
+    GlobalTransform(const GlobalTransform&) = default;
+    
+    Property<Vector3, &Transform::get_world_position, &Transform::set_world_position> position;
+    Property<Quaternion, &Transform::get_world_rotation, &Transform::set_world_rotation> rotation;
+    Property<Vector3, &Transform::get_lossy_scale, &Transform::set_lossy_scale> scale;
+    
+    operator Transform() const {
+        Transform result;
+        result.position = position;
+        result.rotation = rotation;
+        result.scale = scale;
+        return result;
+    }
+    
+    GlobalTransform& operator=(const Transform& value) {
+        position = value.position;
+        rotation = value.rotation;
+        scale = value.scale;
+        return *this;
+    }
+    GlobalTransform& operator=(const GlobalTransform& other) {
+        return *this = static_cast<Transform>(other);
     }
 };
 

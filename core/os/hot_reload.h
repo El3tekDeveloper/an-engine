@@ -1,14 +1,22 @@
 #pragma once
+#include <cxxabi.h>
 #include <dlfcn.h>
 #include <link.h>
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <optional>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 #include "core/debug/logger.h"
@@ -30,6 +38,7 @@ public:
 
     std::function<bool()> on_load;
     std::function<void()> on_unload;
+    std::function<bool()> on_before_build;
 
     explicit HotReload(HotReloadDesc desc) : desc(std::move(desc)) {
         if (!this->desc.library.empty())
@@ -94,7 +103,7 @@ public:
     template<typename T>
     T symbol(const char* name) const {
         T found = reinterpret_cast<T>(dlsym(handle, name));
-        if (!found) LOG_ERROR("HotReload: {}", dlerror());
+        if (!found) LOG_ERROR("HotReload: {}", loader_error());
         return found;
     }
 
@@ -103,6 +112,15 @@ public:
     static bool is_source(const fs::path& path) {
         const fs::path extension = path.extension();
         return extension == ".cpp" || extension == ".h" || extension == ".hpp" || path.filename() == "meson.build";
+    }
+
+    static bool run_build(const std::string& command, std::string& output) {
+        FILE* pipe = popen((command + " 2>&1").c_str(), "r");
+        if (!pipe) return false;
+
+        std::array<char, 4096> chunk;
+        while (size_t read = std::fread(chunk.data(), 1, chunk.size(), pipe)) output.append(chunk.data(), read);
+        return pclose(pipe) == 0;
     }
 
 private:
@@ -117,7 +135,16 @@ private:
         std::atomic<bool> changed = false;
     };
 
+    struct BuildError {
+        std::string file;
+        int line = 0;
+        std::string text;
+
+        bool operator==(const BuildError&) const = default;
+    };
+
     static constexpr auto poll_interval = std::chrono::milliseconds(200);
+    static constexpr size_t raw_output_lines = 40;
 
     HotReloadDesc desc;
     std::deque<Watch> watches;
@@ -151,7 +178,7 @@ private:
     bool open(const fs::path& path) {
         handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!handle) {
-            LOG_ERROR("HotReload: {}", dlerror());
+            LOG_ERROR("HotReload: {}", loader_error());
             return false;
         }
         dlinfo(handle, RTLD_DI_LINKMAP, &handle_map);
@@ -199,10 +226,146 @@ private:
         return fs::last_write_time(path, ec);
     }
 
+    static std::string loader_error() {
+        std::string message = dlerror();
+
+        constexpr std::string_view undefined = "undefined symbol: ";
+        const size_t found = message.rfind(undefined);
+        if (found == std::string::npos) return message;
+
+        const size_t start = found + undefined.size();
+        const std::string symbol = message.substr(start, message.find(',', start) - start);
+
+        int status = 0;
+        char* demangled = abi::__cxa_demangle(symbol.c_str(), nullptr, nullptr, &status);
+        if (status == 0) message.replace(start, symbol.size(), demangled);
+        std::free(demangled);
+        return message;
+    }
+
+    static std::optional<BuildError> parse_location(std::string_view location, const fs::path& build_dir) {
+        auto take_number = [&location]() -> std::optional<int> {
+            const size_t colon = location.rfind(':');
+            if (colon == std::string_view::npos) return std::nullopt;
+
+            int number = 0;
+            const char* end = location.data() + location.size();
+            auto [parsed, ec] = std::from_chars(location.data() + colon + 1, end, number);
+            if (ec != std::errc{} || parsed != end) return std::nullopt;
+
+            location.remove_suffix(location.size() - colon);
+            return number;
+        };
+
+        const std::optional<int> last = take_number();
+        if (!last) return std::nullopt;
+        const std::optional<int> first = take_number();
+
+        const fs::path file = location;
+        const fs::path full = file.is_absolute() ? file : build_dir / file;
+        return BuildError{ full.lexically_normal().lexically_proximate(fs::current_path()).string(), first.value_or(*last), {} };
+    }
+
+    static std::optional<BuildError> parse_error_line(const std::string& line, const fs::path& build_dir) {
+        for (std::string_view marker : { ": fatal error: ", ": error: ", ": ERROR: " }) {
+            const size_t found = line.find(marker);
+            if (found == std::string::npos) continue;
+
+            auto error = parse_location(std::string_view(line).substr(0, found), build_dir);
+            if (error) error->text = line.substr(found + marker.size());
+            return error;
+        }
+
+        constexpr auto npos = std::string::npos;
+        if (line.find("undefined reference to") == npos && line.find("multiple definition of") == npos) return std::nullopt;
+
+        const size_t section = line.find(":(");
+        const size_t message = line.find("): ", section);
+        if (section == std::string::npos || message == std::string::npos) return std::nullopt;
+
+        auto error = parse_location(std::string_view(line).substr(0, section), build_dir);
+        if (error) error->text = line.substr(message + 3);
+        return error;
+    }
+
+    static std::string parse_note_line(const std::string& line, const fs::path& build_dir) {
+        constexpr std::string_view marker = ": note: ";
+        const size_t found = line.find(marker);
+        if (found == std::string::npos) return {};
+
+        const auto note = parse_location(std::string_view(line).substr(0, found), build_dir);
+        if (!note) return {};
+        return std::format("{}:{}: note: {}", note->file, note->line, line.substr(found + marker.size()));
+    }
+
+    static std::vector<BuildError> parse_build_errors(const std::string& output) {
+        constexpr std::string_view entering = "ninja: Entering directory `";
+
+        std::vector<BuildError> errors;
+        fs::path build_dir;
+        bool inside_error = false;
+
+        std::istringstream lines(output);
+        for (std::string line; std::getline(lines, line);) {
+            if (line.starts_with(entering)) {
+                build_dir = line.substr(entering.size(), line.size() - entering.size() - 1);
+                continue;
+            }
+
+            if (line.starts_with(' ')) {
+                if (inside_error) errors.back().text += "\n" + line;
+                continue;
+            }
+
+            if (auto error = parse_error_line(line, build_dir)) {
+                errors.push_back(std::move(*error));
+                inside_error = true;
+                continue;
+            }
+
+            const std::string note = inside_error ? parse_note_line(line, build_dir) : std::string{};
+            if (note.empty()) inside_error = false;
+            else errors.back().text += "\n" + note;
+        }
+
+        std::vector<BuildError> unique;
+        for (BuildError& error : errors)
+            if (std::find(unique.begin(), unique.end(), error) == unique.end()) unique.push_back(std::move(error));
+        return unique;
+    }
+
+    static std::string_view last_lines(std::string_view output, size_t count) {
+        size_t start = output.size();
+        for (size_t i = 0; i <= count && start != 0; i++) {
+            start = output.rfind('\n', start - 1);
+            if (start == std::string_view::npos) return output;
+        }
+        return output.substr(start + 1);
+    }
+
     void build() {
+        if (on_before_build && !on_before_build()) {
+            LOG_ERROR("HotReload: pre-build step failed, keeping what is running");
+            return;
+        }
+
         LOG_INFO("HotReload: building {}...", desc.library.filename().string());
-        if (std::system(desc.build_command.c_str()) != 0)
-            LOG_ERROR("HotReload: build failed, keeping what is running");
+
+        std::string output;
+        if (run_build(desc.build_command, output)) {
+            LOG_SUCCESS("HotReload: built {}", desc.library.filename().string());
+            return;
+        }
+
+        const std::vector<BuildError> errors = parse_build_errors(output);
+        for (const BuildError& error : errors)
+            Logger::engine_log(Logger::LOG_ERROR, error.file.c_str(), error.line, "{}", error.text);
+
+        if (errors.empty()) {
+            LOG_ERROR("HotReload: build failed, keeping what is running:\n{}", last_lines(output, raw_output_lines));
+            return;
+        }
+        LOG_INFO("HotReload: {} build error(s), keeping what is running", errors.size());
     }
 
     std::vector<fs::file_time_type> restart_times() const {

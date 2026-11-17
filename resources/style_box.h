@@ -4,11 +4,24 @@
 #include "core/math/vector4.h"
 #include "resources/gpu_types.h"
 #include "resources/resource.h"
+#include "resources/resource_manager.h"
 #include <sys/stat.h>
 
 class [[export]] StyleBox : public Resource {
 public:
     virtual ~StyleBox() = default;
+
+    resource_file::TextFields text_fields() const {
+        auto* self = const_cast<StyleBox*>(this);
+        return {
+            { "bg_color",       get_type<Color>(),   &self->bg_color },
+            { "border_width",   get_type<Vector4>(), &self->border_width },
+            { "border_color",   get_type<Color>(),   &self->border_color },
+            { "corner_radius",  get_type<Vector4>(), &self->corner_radius },
+            { "expand_margins", get_type<Vector4>(), &self->expand_margins },
+        };
+    }
+
     
     [[export]]
     Color bg_color = Color::White;

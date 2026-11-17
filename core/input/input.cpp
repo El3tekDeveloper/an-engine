@@ -282,6 +282,12 @@ void InputSystem::remove_listener(InputListener* listener) {
     }
 }
 
+bool InputSystem::is_any_key_pressed(std::initializer_list<Key> keys) const {
+    for (Key key : keys)
+        if (is_key_pressed(key)) return true;
+    return false;
+}
+
 bool InputSystem::is_key_pressed(Key key) const {
     auto it = key_states.find(key);
     return it != key_states.end() && it->second;
@@ -350,4 +356,25 @@ const Vector2& InputSystem::get_mouse_position() const {
 
 const Vector2& InputSystem::get_mouse_delta() const {
     return mouse_delta;
+}
+
+float InputSystem::get_axis(Key negative, Key positive) const {
+    return (is_key_pressed(positive) ? 1.0f : 0.0f) - (is_key_pressed(negative) ? 1.0f : 0.0f);
+}
+
+float InputSystem::get_axis(std::initializer_list<Key> negative, std::initializer_list<Key> positive) const {
+    return (is_any_key_pressed(positive) ? 1.0f : 0.0f) - (is_any_key_pressed(negative) ? 1.0f : 0.0f);
+}
+
+Vector2 InputSystem::get_vector(Key neg_x, Key pos_x, Key neg_y, Key pos_y, bool normalize) const {
+    Vector2 v(get_axis(neg_x, pos_x), get_axis(neg_y, pos_y));
+    if (normalize) {
+        const float len_sq = v.x * v.x + v.y * v.y;
+        if (len_sq > 1.0f) {
+            const float inv = 1.0f / std::sqrt(len_sq);
+            v.x *= inv;
+            v.y *= inv;
+        }
+    }
+    return v;
 }

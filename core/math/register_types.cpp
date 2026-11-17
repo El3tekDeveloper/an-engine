@@ -7,13 +7,14 @@
 #include "core/math/vector3i.h"
 #include "core/math/quaternion.h"
 #include "core/math/vector4.h"
+#include "rect.h"
 #include "tools/reflector/runtime/type_registry.h"
 #include <charconv>
 #include <format>
 #include <string>
 
 template<size_t Rows, size_t Cols>
-std::string matrix_to_string(const float (&m)[Rows][Cols]) {
+static std::string matrix_to_string(const float (&m)[Rows][Cols]) {
     std::string s = "[";
     for (size_t i = 0; i < Rows; ++i) {
         if (i) s += ", ";
@@ -68,6 +69,7 @@ const bool math_registered = [] {
             v.x = vals[0]; v.y = vals[1];
             return true;
         },
+        nullptr,
         TypeKind::Class
     );
 
@@ -84,6 +86,7 @@ const bool math_registered = [] {
             v.x = vals[0]; v.y = vals[1]; v.z = vals[2];
             return true;
         },
+        nullptr,
         TypeKind::Class
     );
 
@@ -100,6 +103,7 @@ const bool math_registered = [] {
             v.x = vals[0]; v.y = vals[1]; v.z = vals[2]; v.w = vals[3];
             return true;
         },
+        nullptr,
         TypeKind::Class
     );
 
@@ -116,6 +120,7 @@ const bool math_registered = [] {
             v.x = vals[0]; v.y = vals[1];
             return true;
         },
+        nullptr,
         TypeKind::Class
     );
 
@@ -132,6 +137,7 @@ const bool math_registered = [] {
             v.x = vals[0]; v.y = vals[1]; v.z = vals[2];
             return true;
         },
+        nullptr,
         TypeKind::Class
     );
 
@@ -148,6 +154,7 @@ const bool math_registered = [] {
             q._x = vals[0]; q._y = vals[1]; q._z = vals[2]; q._w = vals[3];
             return true;
         },
+        nullptr,
         TypeKind::Class
     );
 
@@ -164,6 +171,7 @@ const bool math_registered = [] {
             c.r = vals[0]; c.g = vals[1]; c.b = vals[2]; c.a = vals[3];
             return true;
         },
+        nullptr,
         TypeKind::Class
     );
 
@@ -180,7 +188,9 @@ const bool math_registered = [] {
                 for (size_t j = 0; j < 4; ++j)
                     mat.m[i][j] = vals[i * 4 + j];
             return true;
-        }
+        },
+        nullptr,
+        TypeKind::Class
     );
 
     register_type<Matrix3>(
@@ -196,7 +206,27 @@ const bool math_registered = [] {
                 for (size_t j = 0; j < 3; ++j)
                     mat.m[i][j] = vals[i * 3 + j];
             return true;
-        }
+        },
+        nullptr,
+        TypeKind::Class
+    );
+
+    register_type<Rect>(
+        "Rect",
+        [](const void* p) -> std::string {
+            const auto& r = *static_cast<const Rect*>(p);
+            return std::format("[{},{},{},{}]", r.position.x, r.position.y, r.size.x, r.size.y);
+        },
+        [](std::string_view str, void* p) -> bool {
+            auto& r = *static_cast<Rect*>(p);
+            float vals[4];
+            if (!parse_numbers(str, vals, 4)) return false;
+            r.position.x = vals[0]; r.position.y = vals[1];
+            r.size.x = vals[2]; r.size.y = vals[3];
+            return true;
+        },
+        nullptr,
+        TypeKind::Class
     );
 
     return true;

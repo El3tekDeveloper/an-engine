@@ -111,7 +111,7 @@ template<typename T>
 void Scene::remove_component(Entity id);
 ```
 
-`assign_component` grows the pool vector if needed, lazily creates the pool for `T`, placement-constructs the component, and sets the corresponding bit in the entity's `ComponentMask`. `remove_component` currently just clears the bit (the pool slot is not destructed/reclaimed).
+`assign_component` grows the pool vector if needed, lazily creates the pool for `T`, placement-constructs the component, and sets the corresponding bit in the entity's `ComponentMask`. `remove_component` clears the bit and destructs the component; `Scene::destroy` and `~Scene` do the same for every component the entity has. Pool memory itself is kept and reused, and assigning over a component the entity already has destructs the old one first.
 
 `Scene` also drives the frame: `initialize()`, `update()`, and `draw(RenderData&)` iterate `systems`, and `add_system()` / `get_system<T>()` manage them (`get_system` does a `dynamic_cast` scan).
 

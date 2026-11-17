@@ -23,26 +23,23 @@ struct [[export]] Camera : public Component {
     [[export, range(1, 10000)]]
     float far_plane = 100.0f;
     
-    static Vector2 screen_to_world(const Vector2& screen);
+    Vector2 screen_to_world(const Vector2& screen) const;
 
 private:
-    inline static Camera* s_active_camera;
-
     Matrix4 inverse_view_projection;
     ViewPort viewport;
 
     friend class RenderSystem;
 };
 
-inline Vector2 Camera::screen_to_world(const Vector2& screen) {
-    const auto& cam = *s_active_camera;
-
-    float x = (2.0f * (screen.x - cam.viewport.x)) / cam.viewport.width - 1.0f;
-    float y = 1.0f - (2.0f * (screen.y - cam.viewport.y)) / cam.viewport.height;
+inline Vector2 Camera::screen_to_world(const Vector2& screen) const {
+    float x = (2.0f * (screen.x - viewport.x)) / viewport.width - 1.0f;
+    float y = 1.0f - (2.0f * (screen.y - viewport.y)) / viewport.height;
 
     Vector4 clip(x, y, 0.0f, 1.0f);
 
-    Vector4 world = cam.inverse_view_projection * clip;
+    Vector4 world = inverse_view_projection * clip;
+    if (world.w == 0.0f) return Vector2::Zero;
     world /= world.w;
 
     return { world.x, world.y };

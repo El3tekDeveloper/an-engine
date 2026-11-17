@@ -65,6 +65,10 @@ std::unordered_map<std::type_index, Type*>& known_types() {
         types.emplace(typeid(std::string), new Type{"std::string", sizeof(std::string),
             [](const void* p) -> std::string {
                 return *static_cast<const std::string*>(p);
+            },
+            [](std::string_view str, void* p) -> bool {
+                *static_cast<std::string*>(p) = std::string(str);
+                return true;
             }
         });
         return types;

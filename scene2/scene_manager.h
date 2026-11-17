@@ -28,7 +28,7 @@ public:
         }
     }
 
-    bool start(HotReloadDesc desc, const fs::path& assets_path);
+    bool start(HotReloadDesc desc, const fs::path& assets_path, std::string reflect_command = {});
     void stop() { hot_reload.reset(); }
 
     void load(const std::string& name, float delay = 0.0f);
@@ -77,6 +77,8 @@ private:
     ~SceneManager() = default;
 
     void switch_to_pending();
+    bool reflect_if_exports_changed();
+    static size_t export_signature(const fs::path& root);
 
     static std::string scene_path(const std::string& name) {
         return "assets://scenes/" + name + ".ascn";
@@ -95,6 +97,10 @@ private:
     };
 
     std::unique_ptr<HotReload> hot_reload;
+
+    fs::path reflect_sources;
+    std::string reflect_command;
+    size_t exports_stamp = 0;
     std::unique_ptr<Scene> scene;
 
     std::unordered_map<std::string, Factory> factories;

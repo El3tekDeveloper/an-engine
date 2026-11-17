@@ -64,7 +64,6 @@ namespace ecs {
         std::byte* m_data = nullptr;
     };
     
-    // Keyed by name so a type keeps its id when the library defining it is reloaded.
     ComponentType get_unique_id(const std::string& type_name);
 
     template<typename T>

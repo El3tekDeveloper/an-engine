@@ -27,6 +27,7 @@ enum class TypeKind {
 
 using ToStringFn = std::string (*)(const void*);
 using FromStringFn = bool (*)(std::string_view, void*);
+using ResolveFn = void* (*)(std::string_view);
 
 using MetaMap = std::unordered_map<std::string, std::any>;
 using InvokeFn = void (*)(void* instance, void** args, void* ret);
@@ -35,15 +36,18 @@ class Type {
 public:
     Type() = default;
     constexpr Type(std::string name, size_t size,
-        ToStringFn to_string = nullptr, FromStringFn from_string = nullptr,
+        ToStringFn to_string = nullptr, FromStringFn from_string = nullptr, ResolveFn resolve = nullptr,
         TypeKind kind = TypeKind::Primitive, Type* element = nullptr)
-        : m_name(name), m_size(size), to_string(to_string), from_string(from_string), m_kind(kind), m_element_type(element) {}
+        : m_name(name), m_size(size), to_string(to_string), from_string(from_string), resolve(resolve), m_kind(kind), m_element_type(element) {}
 
     std::string get_name() const { return m_name; }
     size_t get_size() const { return m_size; }
 
     ToStringFn get_to_string() const { return to_string; }
     FromStringFn get_from_string() const { return from_string; }
+    ResolveFn get_resolve() const { return resolve; }
+    void set_resolve(ResolveFn value) { resolve = value; }
+    void set_to_string(ToStringFn value) { to_string = value; }
 
     TypeKind get_kind() const { return m_kind; }
     Type* get_element_type() const { return m_element_type; }
@@ -80,6 +84,7 @@ private:
 protected:
     ToStringFn to_string = nullptr;
     FromStringFn from_string = nullptr;
+    ResolveFn resolve = nullptr;
 
     TypeKind m_kind = TypeKind::Primitive;
     Type* m_element_type = nullptr;
@@ -92,10 +97,11 @@ inline void register_type(
     std::string name,
     ToStringFn to_string = nullptr,
     FromStringFn from_string = nullptr,
+    ResolveFn resolve = nullptr,
     TypeKind kind = TypeKind::Primitive,
     Type* element = nullptr) {
     
-    static Type type{name, sizeof(T), to_string, from_string, kind, element};
+    static Type type{name, sizeof(T), to_string, from_string, resolve, kind, element};
     known_types().emplace(typeid(T), &type);
 }
 
@@ -153,6 +159,8 @@ struct Field {
             && !name.empty()
             && offset != static_cast<std::size_t>(-1);
     }
+    
+    bool operator==(const Field& other) const = default;
 };
 
 template<typename T>
@@ -258,7 +266,22 @@ Type* get_type() {
                 *static_cast<Element**>(p) = nullptr;
                 return true;
             }
-            return false;
+            Type* element_type = get_type<Element>();
+            if (!element_type)
+                return false;
+
+            Element* current = *static_cast<Element**>(p);
+            if (current && element_type->get_to_string() && element_type->to_string_value(current) == str)
+                return true;
+
+            if (!element_type->get_resolve())
+                return false;
+
+            void* found = element_type->get_resolve()(str);
+            if (!found)
+                return false;
+            *static_cast<Element**>(p) = static_cast<Element*>(found);
+            return true;
         };
 
         static Type type{
@@ -266,6 +289,7 @@ Type* get_type() {
             sizeof(TypeT),
             to_string,
             from_string,
+            nullptr,
             get_type<Element>()->get_kind(),
             get_type<Element>()
         };
@@ -292,6 +316,7 @@ Type* get_type() {
                 return false;
 
             std::string_view inner = str.substr(1, str.size() - 2);
+            TypeT previous = std::move(vec);
             vec.clear();
             
             if (inner.find_first_not_of(' ') == std::string_view::npos)
@@ -302,7 +327,7 @@ Type* get_type() {
                 return false;
 
             for (auto part : split_top_level(inner)) {
-                Element elem{};
+                Element elem = vec.size() < previous.size() ? std::move(previous[vec.size()]) : Element{};
                 if (!element_type->from_string_value(part, &elem))
                     return false;
 
@@ -316,6 +341,7 @@ Type* get_type() {
             sizeof(TypeT),
             to_string,
             from_string,
+            nullptr,
             TypeKind::Vector,
             get_type<Element>()
         };
@@ -368,6 +394,7 @@ Type* get_type() {
             sizeof(TypeT),
             to_string,
             from_string,
+            nullptr,
             TypeKind::Array,
             get_type<Element>()
         };
@@ -467,6 +494,7 @@ Type* get_type() {
             sizeof(TypeT),
             to_string,
             from_string,
+            nullptr,
             TypeKind::Map,
             value_type_ptr
         };
@@ -489,6 +517,7 @@ Type* get_type() {
             sizeof(TypeT),
             nullptr,
             from_string,
+            nullptr,
             TypeKind::Enum,
             get_type<Underlying>()
         };

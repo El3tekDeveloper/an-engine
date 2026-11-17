@@ -3,6 +3,7 @@
 #include "core/io/path.h"
 #include "core/utils/uid.h"
 #include "resources/resource.h"
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -125,11 +126,14 @@ public:
     template <typename T>
     static ResourceRegistry<T>& get_registry() {
         static ResourceRegistry<T> registry;
-        static bool registered = [](){
-            get_singleton().register_clear_callback<T>();
-            return true;
-        }();
-        (void)registered;
+        // Re-register after reset(): the callback list is dropped when a hot-reloaded
+        // module unloads, since callbacks it registered would point into unmapped code.
+        static uint64_t registered_generation = 0;
+        ResourceManager& manager = get_singleton();
+        if (registered_generation != manager.generation_) {
+            manager.register_clear_callback<T>();
+            registered_generation = manager.generation_;
+        }
         return registry;
     }
 
@@ -147,6 +151,7 @@ public:
             LOG_ERROR("Failed to load resource '{}'", path);
             return nullptr;
         }
+        if (resource->path.empty()) resource->path = path;
 
         return registry.emplace(handle, std::move(resource));
     }
@@ -165,6 +170,7 @@ public:
             LOG_ERROR("Failed to load resource '{}'", path);
             return nullptr;
         }
+        if (resource->path.empty()) resource->path = path;
 
         return registry.emplace(handle, std::move(resource));
     }
@@ -194,10 +200,22 @@ public:
         get_registry<T>().clear();
     }
 
+    // Frees every cached resource. Resources hold raw pointers to each other
+    // (SpriteAtlas -> Texture, Sprite -> Texture), so clearing only some types leaves
+    // the others dangling; prefer this over clear<T>() when dropping caches.
     void clear_all() {
         for (auto& clear_func : clear_callbacks_) {
             clear_func();
         }
+    }
+
+    // clear_all(), then forget the clear callbacks. Call before unloading a shared
+    // library that may own registries (e.g. ResourceRegistry<AnimationClip> in the
+    // game module); registries still alive re-register on their next access.
+    void reset() {
+        clear_all();
+        clear_callbacks_.clear();
+        ++generation_;
     }
 
 private:
@@ -205,6 +223,7 @@ private:
     ~ResourceManager() = default;
 
     std::vector<std::function<void()>> clear_callbacks_;
+    uint64_t generation_ = 1;
 
     template <typename T>
     void register_clear_callback() {
@@ -213,3 +232,13 @@ private:
 };
 
 static ResourceManager& ResourceManager = ResourceManager::get_singleton();
+
+template<typename T>
+T* Resource::get(const std::string& path) {
+    return ResourceManager.load<T>(path);
+}
+
+template<typename T, typename... Args>
+T* Resource::create(Args&&... args) {
+    return ResourceManager.create<T>(nullptr, std::forward<Args>(args)...);
+}

@@ -1,10 +1,11 @@
 #pragma once
 #include "core/math/vector_convert.h"
 #include "core/math/math_utils.h"
+#include "core/math/vector_ops.h"
 #include <cmath>
 #include <functional>
 
-struct [[nodiscard]] alignas(16) Vector3 {
+struct [[nodiscard]] alignas(16) Vector3 : VectorOps<Vector3, 3> {
     enum Axis {
         X = 0,
         Y = 1,
@@ -170,17 +171,6 @@ struct [[nodiscard]] alignas(16) Vector3 {
 
     Vector3 direction_to(const Vector3& v) const {
         return (v - *this).normalized();
-    }
-
-    Vector3 lerp(
-        const Vector3& to,
-        float t
-    ) const {
-        return {
-            x + (to.x - x) * t,
-            y + (to.y - y) * t,
-            z + (to.z - z) * t
-        };
     }
 
     Axis min_axis() const {

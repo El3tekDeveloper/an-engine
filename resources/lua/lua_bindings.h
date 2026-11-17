@@ -277,13 +277,11 @@ static inline void register_lua_bindings(sol::state& lua, Scene& scene) {
         "gpu_size", &Material::gpu_size
     );
     
-    lua.new_usertype<SpriteRect>("SpriteRect",
-        sol::constructors<SpriteRect(), SpriteRect(int, int, int, int)>(),
+    lua.new_usertype<Rect>("Rect",
+        sol::constructors<Rect(), Rect(float, float, float, float), Rect(Vector2, Vector2)>(),
 
-        "x", &SpriteRect::x,
-        "y", &SpriteRect::y,
-        "width", &SpriteRect::width,
-        "height", &SpriteRect::height
+        "position", &Rect::position,
+        "size", &Rect::size
     );
 
     lua.new_usertype<Sprite>("Sprite",
@@ -349,10 +347,25 @@ static inline void register_lua_bindings(sol::state& lua, Scene& scene) {
         }
     );
 
+    lua.new_usertype<GlobalTransform>("GlobalTransform",
+        "position", sol::property(
+            [](GlobalTransform& g) { return g.position.get(); },
+            [](GlobalTransform& g, const Vector3& value) { g.position = value; }),
+        "rotation", sol::property(
+            [](GlobalTransform& g) { return g.rotation.get(); },
+            [](GlobalTransform& g, const Quaternion& value) { g.rotation = value; }),
+        "scale", sol::property(
+            [](GlobalTransform& g) { return g.scale.get(); },
+            [](GlobalTransform& g, const Vector3& value) { g.scale = value; })
+    );
+
     lua.new_usertype<GameObject>("GameObject",
         sol::constructors<GameObject(Entity, Scene*)>(),
         "id", &GameObject::id,
         "transform", sol::readonly_property([](GameObject& go) -> Transform& { return go.transform; }),
+        "global_transform", sol::property(
+            [](GameObject& go) { return go.global_transform; },
+            [](GameObject& go, const Transform& value) { go.global_transform = value; }),
 
         "add_component", [](GameObject& go, TypeClass* tc) -> Component* {
             if (!tc) {

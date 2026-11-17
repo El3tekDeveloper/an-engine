@@ -1,8 +1,20 @@
 #pragma once
 #include "scene.h"
 #include "system.h"
+#include <concepts>
 
 namespace ecs {
+
+template<typename T>
+concept HasActive = requires (T t) {
+    {t.active} -> std::convertible_to<bool>;
+};
+
+template<typename T>
+bool component_active(Scene* scene, Entity entity) {
+    if constexpr (HasActive<T>) return scene->template get_component<T>(entity).active;
+    return true;
+}
 
 template<typename... ComponentType>
 struct View {
@@ -19,12 +31,15 @@ struct View {
     struct Iterator {
         Iterator(Scene* scene, uint32_t index, ComponentMask mask, bool all)
             : scene(scene), index(index), mask(mask), all(all) {}
-
-        bool valid_index() {
-            return entity::is_valid(scene->get_entities()[index].id)
-                && (all || mask == (mask & scene->get_entities()[index].mask));
+        
+        bool valid_index() const {
+            const auto& entity = scene->get_entities()[index];
+            if (!entity::is_valid(entity.id)) return false;
+            if (!entity.active) return false;
+            if (!all && mask != (mask & entity.mask)) return false;
+            return (component_active<ComponentType>(scene, entity.id) && ...);
         }
-
+        
         Entity operator*() const {
             return scene->get_entities()[index].id;
         }
@@ -48,17 +63,14 @@ struct View {
         ComponentMask mask;
         bool all = false;
     };
-
-    const Iterator begin() const {
-        int first_index = 0;
-        while (first_index < m_scene->get_entities().size()
-                && (component_mask != (component_mask & m_scene->get_entities()[first_index].mask)
-                || !entity::is_valid(m_scene->get_entities()[first_index].id))) {
-            first_index++;
-        }
-        return Iterator(m_scene, first_index, component_mask, all);
+    
+    Iterator begin() const {
+        Iterator it(m_scene, 0, component_mask, all);
+        if (it.index < m_scene->get_entities().size() && !it.valid_index())
+            ++it;
+        return it;
     }
-
+    
     const Iterator end() const {
         return Iterator(m_scene,
             entity::next_index(m_scene->get_entities().size()),

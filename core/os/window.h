@@ -81,8 +81,8 @@ public:
     void handle_close_request();
 
     WindowHandle handle;
+    WindowBackend* backend;
 private:
     WindowDesc desc;
-    WindowBackend* backend;
     bool closing = false;
 };

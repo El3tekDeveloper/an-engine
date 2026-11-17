@@ -1,10 +1,11 @@
 #pragma once
 #include "core/math/vector_convert.h"
 #include "core/math/math_utils.h"
+#include "core/math/vector_ops.h"
 #include <cmath>
 #include <functional>
 
-struct [[nodiscard]] alignas(8) Vector2 {
+struct [[nodiscard]] alignas(8) Vector2 : VectorOps<Vector2, 2> {
     enum Axis {
         X = 0,
         Y = 1
@@ -103,6 +104,38 @@ struct [[nodiscard]] alignas(8) Vector2 {
         return !(*this == v);
     }
 
+    constexpr bool operator<=(const Vector2& v) const {
+        return x <= v.x && y <= v.y;
+    }
+
+    constexpr bool operator>=(const Vector2& v) const {
+        return x >= v.x && y >= v.y;
+    }
+
+    constexpr bool operator<(const Vector2& v) const {
+        return x < v.x && y < v.y;
+    }
+
+    constexpr bool operator>(const Vector2& v) const {
+        return x > v.x && y > v.y;
+    }
+
+    constexpr bool operator<=(const float& f) const {
+        return x <= f && y <= f;
+    }
+
+    constexpr bool operator>=(const float& f) const {
+        return x >= f && y >= f;
+    }
+
+    constexpr bool operator<(const float& f) const {
+        return x < f && y < f;
+    }
+
+    constexpr bool operator>(const float& f) const {
+        return x > f && y > f;
+    }
+
     bool is_equal_approx(const Vector2& v, float epsilon = Math::EPSILON) const {
         return Math::is_equal_approx(x, v.x, epsilon) &&
                Math::is_equal_approx(y, v.y, epsilon);
@@ -155,16 +188,6 @@ struct [[nodiscard]] alignas(8) Vector2 {
 
     Vector2 direction_to(const Vector2& v) const {
         return (v - *this).normalized();
-    }
-
-    Vector2 lerp(
-        const Vector2& to,
-        float t
-    ) const {
-        return {
-            x + (to.x - x) * t,
-            y + (to.y - y) * t
-        };
     }
 
     Axis min_axis() const {
