@@ -11,6 +11,7 @@ struct [[export]] MeshRenderer : public Component {
     [[export]] std::vector<Material*> materials = {};
     
     [[export]] bool is_static = false;
+    [[export]] bool casts_shadow = false;
     
     [[export]]
     void set_material(int index, Material* mat) {

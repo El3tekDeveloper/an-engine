@@ -66,7 +66,12 @@ public:
     }
 
     void draw(ViewPort& viewport, RenderData& render_data) {
-        if (scene) scene->draw(viewport, render_data);
+        if (scene) {
+            scene->draw(viewport, render_data);
+            return;
+        }
+        render_data.camera = nullptr;
+        render_data.clear();
     }
 
     Scene* current() { return scene.get(); }

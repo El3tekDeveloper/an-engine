@@ -374,6 +374,17 @@ inline TypeClass* get_class_impl<MeshRenderer>() {
         c.get_fields().push_back(f);
     }
     {
+        static const std::string_view _fname_casts_shadow = "casts_shadow";
+        static const std::string_view _ftype_casts_shadow = "bool";
+        Field f;
+        f.name = _fname_casts_shadow;
+        f.offset = offsetof(MeshRenderer, casts_shadow);
+        f.type = get_type<bool>();
+        if (f.type) f.type->set_name(_ftype_casts_shadow);
+        else LOG_ERROR("reflect: field 'casts_shadow' of MeshRenderer has unresolved type");
+        c.get_fields().push_back(f);
+    }
+    {
         static const std::string _fnname_set_material = "set_material";
         static const std::string _fnret_set_material = "void";
         RefFunction fn;
@@ -621,6 +632,17 @@ inline TypeClass* get_class_impl<SpriteRenderer>() {
         f.type = get_type<Color>();
         if (f.type) f.type->set_name(_ftype_color);
         else LOG_ERROR("reflect: field 'color' of SpriteRenderer has unresolved type");
+        c.get_fields().push_back(f);
+    }
+    {
+        static const std::string_view _fname_visible = "visible";
+        static const std::string_view _ftype_visible = "bool";
+        Field f;
+        f.name = _fname_visible;
+        f.offset = offsetof(SpriteRenderer, visible);
+        f.type = get_type<bool>();
+        if (f.type) f.type->set_name(_ftype_visible);
+        else LOG_ERROR("reflect: field 'visible' of SpriteRenderer has unresolved type");
         c.get_fields().push_back(f);
     }
     {

@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <cstdint>
+#include <limits>
 #include <filesystem>
 #include <vector>
 
@@ -70,6 +71,21 @@ public:
     std::vector<SubMesh> submeshes;
 
     float bounding_radius = 0.0f;
+    Vector3 bounds_min = Vector3::Zero;
+    Vector3 bounds_max = Vector3::Zero;
+
+    // Lowest world-space z of the mesh's bounding box under `model`.
+    float world_min_z(const Matrix4& model) const {
+        float min_z = std::numeric_limits<float>::max();
+        for (int i = 0; i < 8; i++) {
+            Vector3 corner(
+                (i & 1) ? bounds_max.x : bounds_min.x,
+                (i & 2) ? bounds_max.y : bounds_min.y,
+                (i & 4) ? bounds_max.z : bounds_min.z);
+            min_z = std::min(min_z, model.transform_point(corner).z);
+        }
+        return min_z;
+    }
 
 private:
     static const Mesh* find_builtin(const std::string& file_path) {
@@ -94,8 +110,12 @@ private:
         }
 
         bounding_radius = 0.0f;
+        bounds_min = vertices.empty() ? Vector3::Zero : vertices[0].position;
+        bounds_max = bounds_min;
         for (const Vertex& vertex : vertices) {
             bounding_radius = std::max(bounding_radius, vertex.position.length());
+            bounds_min = Vector3(std::min(bounds_min.x, vertex.position.x), std::min(bounds_min.y, vertex.position.y), std::min(bounds_min.z, vertex.position.z));
+            bounds_max = Vector3(std::max(bounds_max.x, vertex.position.x), std::max(bounds_max.y, vertex.position.y), std::max(bounds_max.z, vertex.position.z));
         }
     }
 
@@ -189,6 +209,7 @@ struct MeshInstance {
     const Mesh* mesh = &Mesh::Cube;
     Matrix4 model = Matrix4::Identity;
     std::vector<Material*> materials = {};
+    bool casts_shadow = false;
 };
 
 inline Mesh Mesh::Cube = Mesh::builtin("mesh://cube", Mesh(

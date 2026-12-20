@@ -16,8 +16,11 @@ public:
     virtual ~RenderSystem() = default;
     
     CameraData camera_data;
+    ShadowSettings shadow;
 
     void draw(Scene& scene, ViewPort& viewport, RenderData& rd) override {
+        rd.shadow = shadow;
+
         Transform* camera_transform = nullptr;
         Camera* active_camera = nullptr;
 
@@ -83,7 +86,8 @@ public:
             rd.mesh_instances.push_back(MeshInstance{
                 renderer.mesh,
                 renderer.cached_matrix,
-                renderer.materials
+                renderer.materials,
+                renderer.casts_shadow
             });
         }
         last_instance_count = rd.mesh_instances.size();

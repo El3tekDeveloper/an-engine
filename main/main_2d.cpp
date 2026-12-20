@@ -91,7 +91,7 @@ class PipeSystem : public System {
 public:
     void awake(Scene& scene) override {
         pipe_sprite.load("assets://sprites/Fish.png");
-        pipe_sprite.rect = SpriteRect{ .x = 32, .y = 32, .width = 1, .height = 1 };
+        pipe_sprite.rect = Rect{ 32, 32, 1, 1 };
     }
 
     void update(Scene& scene) override {
@@ -191,20 +191,20 @@ private:
         transform.position = position;
         transform.scale = Vector3(PIPE_SCALE_X, PIPE_SCALE_Y, 0);
 
-        scene.assign_component<SpriteRenderer>(e, pipe_sprite).flip_y = is_top;
+        scene.assign_component<SpriteRenderer>(e, &pipe_sprite).flip_y = is_top;
 
         Pipe& pipe = scene.assign_component<Pipe>(e);
         pipe.is_top = is_top;
         pipe.scored = false;
-        pipe.pixel_width = pipe_sprite.rect.width;
-        pipe.pixel_height = pipe_sprite.rect.height;
+        pipe.pixel_width = pipe_sprite.rect.size.x;
+        pipe.pixel_height = pipe_sprite.rect.size.y;
 
         return e;
     }
 
     void spawn_pipe_pair(Scene& scene) {
         float gap_center_y = Random::rangef(PIPE_GAP_MIN_Y, PIPE_GAP_MAX_Y);
-        float pipe_world_height = (static_cast<float>(pipe_sprite.rect.height) / PIXELS_PER_UNIT) * PIPE_SCALE_Y;
+        float pipe_world_height = (static_cast<float>(pipe_sprite.rect.size.y) / PIXELS_PER_UNIT) * PIPE_SCALE_Y;
 
         Vector3 bottom_pos(SPAWN_X, gap_center_y - PIPE_GAP * 0.5f - pipe_world_height * 0.5f, 0);
         Vector3 top_pos(SPAWN_X, gap_center_y + PIPE_GAP * 0.5f + pipe_world_height * 0.5f, 0);
@@ -291,15 +291,15 @@ int main() {
     Sprite fish_sprite;
     fish_sprite.load("assets://sprites/Fish.png");
     fish_sprite.texture->set_filter(TextureFilter::Nearest);
-    fish_sprite.rect = SpriteRect{ .width = 64, .height = 64 };
+    fish_sprite.rect = Rect(Vector2(0), Vector2(64));
 
     GameObject fish = scene.create_game_object();
     fish.add_script<LuaScript>("assets://scripts/fish.lua");
 
     Player& player = fish.add_component<Player>();
     player.start_position = fish.transform.position;
-    player.pixel_width = fish_sprite.rect.width;
-    player.pixel_height = fish_sprite.rect.height;
+    player.pixel_width = fish_sprite.rect.size.y;
+    player.pixel_height = fish_sprite.rect.size.y;
 
     Entity game_state_entity = scene.create_entity();
     scene.assign_component<GameStateComponent>(game_state_entity);

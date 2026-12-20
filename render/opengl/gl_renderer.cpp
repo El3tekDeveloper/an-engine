@@ -28,6 +28,14 @@ struct GLContext {
     GLint model_loc;
     GLint index_offset_loc;
 
+    GLuint shadow_program_id;
+    GLint shadow_camera_loc;
+    GLint shadow_model_loc;
+    GLint shadow_index_offset_loc;
+    GLint shadow_light_skew_loc;
+    GLint shadow_base_z_loc;
+    GLint shadow_color_loc;
+
     GLuint sprite_program_id;
     GLint sprite_camera_loc;
     GLint sprite_model_loc;
@@ -107,6 +115,15 @@ bool Renderer::init(BumpAllocator* transient_storage) {
     context.model_loc = glGetUniformLocation(context.mesh_program_id, "model");
     context.index_offset_loc = glGetUniformLocation(context.mesh_program_id, "index_offset");
 
+    context.shadow_program_id = create_program("shadow.vert", "shadow.frag", {Vertex::get_gpu_handle()}, *transient_storage);
+    if (!context.shadow_program_id) return false;
+    context.shadow_camera_loc = glGetUniformLocation(context.shadow_program_id, "camera");
+    context.shadow_model_loc = glGetUniformLocation(context.shadow_program_id, "model");
+    context.shadow_index_offset_loc = glGetUniformLocation(context.shadow_program_id, "index_offset");
+    context.shadow_light_skew_loc = glGetUniformLocation(context.shadow_program_id, "light_skew");
+    context.shadow_base_z_loc = glGetUniformLocation(context.shadow_program_id, "base_z");
+    context.shadow_color_loc = glGetUniformLocation(context.shadow_program_id, "shadow_color");
+
     context.sprite_program_id = create_program("sprite.vert", "sprite.frag", {}, *transient_storage);
     if (!context.sprite_program_id) return false;
     glUseProgram(context.sprite_program_id);
@@ -159,35 +176,44 @@ void Renderer::render(ViewPort& viewport, RenderData& render_data) {
         render_data.clear_color.b,
         render_data.clear_color.a
     );
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glUseProgram(context.mesh_program_id);
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xFF);
+    glClearStencil(0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    
+    if (!render_data.camera) return;
 
+    glUseProgram(context.mesh_program_id);
     glUniformMatrix4fv(context.camera_loc, 1, GL_TRUE, render_data.camera->matrix.data());
     
     const Mesh* last_uploaded_mesh = nullptr;
 
+    auto upload_mesh = [&last_uploaded_mesh](const Mesh* mesh) {
+        if (mesh == last_uploaded_mesh) return;
+
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, context.mesh_vbo_id);
+        glBufferData(GL_SHADER_STORAGE_BUFFER,
+            mesh->vertices.size() * sizeof(Vertex),
+            nullptr, GL_STREAM_DRAW);
+        glBufferData(GL_SHADER_STORAGE_BUFFER,
+            mesh->vertices.size() * sizeof(Vertex),
+            mesh->vertices.data(), GL_STREAM_DRAW);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, context.mesh_vbo_id);
+
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, context.mesh_ibo_id);
+        glBufferData(GL_SHADER_STORAGE_BUFFER,
+            mesh->indices.size() * sizeof(uint32_t),
+            nullptr, GL_STREAM_DRAW);
+        glBufferData(GL_SHADER_STORAGE_BUFFER,
+            mesh->indices.size() * sizeof(uint32_t),
+            mesh->indices.data(), GL_STREAM_DRAW);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, context.mesh_ibo_id);
+
+        last_uploaded_mesh = mesh;
+    };
+
     for (MeshInstance& instance : render_data.mesh_instances) {
-        if (instance.mesh != last_uploaded_mesh) {
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, context.mesh_vbo_id);
-            glBufferData(GL_SHADER_STORAGE_BUFFER,
-                instance.mesh->vertices.size() * sizeof(Vertex),
-                nullptr, GL_STREAM_DRAW);
-            glBufferData(GL_SHADER_STORAGE_BUFFER,
-                instance.mesh->vertices.size() * sizeof(Vertex),
-                instance.mesh->vertices.data(), GL_STREAM_DRAW);
-            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, context.mesh_vbo_id);
-
-            glBindBuffer(GL_SHADER_STORAGE_BUFFER, context.mesh_ibo_id);
-            glBufferData(GL_SHADER_STORAGE_BUFFER,
-                instance.mesh->indices.size() * sizeof(uint32_t),
-                nullptr, GL_STREAM_DRAW);
-            glBufferData(GL_SHADER_STORAGE_BUFFER,
-                instance.mesh->indices.size() * sizeof(uint32_t),
-                instance.mesh->indices.data(), GL_STREAM_DRAW);
-            glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, context.mesh_ibo_id);
-
-            last_uploaded_mesh = instance.mesh;
-        }
+        upload_mesh(instance.mesh);
 
         glUniformMatrix4fv(
             context.model_loc,
@@ -214,6 +240,37 @@ void Renderer::render(ViewPort& viewport, RenderData& render_data) {
             glUniform1ui(context.index_offset_loc, sub.index_offset);
             glDrawArrays(GL_TRIANGLES, 0, sub.index_count);
         }
+    }
+
+    const ShadowSettings& shadow = render_data.shadow;
+    bool any_caster = false;
+    for (const MeshInstance& instance : render_data.mesh_instances)
+        if (instance.casts_shadow) { any_caster = true; break; }
+
+    if (shadow.enabled && any_caster) {
+        glUseProgram(context.shadow_program_id);
+        glUniformMatrix4fv(context.shadow_camera_loc, 1, GL_TRUE, render_data.camera->matrix.data());
+        glUniform2f(context.shadow_light_skew_loc, shadow.light_skew.x, shadow.light_skew.y);
+        glUniform4f(context.shadow_color_loc, shadow.color.r, shadow.color.g, shadow.color.b, shadow.color.a);
+
+        glDepthMask(GL_FALSE);
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_EQUAL, 0, 0xFF);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
+
+        for (const MeshInstance& instance : render_data.mesh_instances) {
+            if (!instance.casts_shadow) continue;
+            upload_mesh(instance.mesh);
+            glUniformMatrix4fv(context.shadow_model_loc, 1, GL_TRUE, instance.model.data());
+            glUniform1f(context.shadow_base_z_loc, instance.mesh->world_min_z(instance.model));
+            for (const SubMesh& sub : instance.mesh->submeshes) {
+                glUniform1ui(context.shadow_index_offset_loc, sub.index_offset);
+                glDrawArrays(GL_TRIANGLES, 0, sub.index_count);
+            }
+        }
+
+        glDisable(GL_STENCIL_TEST);
+        glDepthMask(GL_TRUE);
     }
 
     if (!render_data.sprite_instances.empty()) {
@@ -362,6 +419,7 @@ void Renderer::destroy() {
     context.vaos.clear();
 
     glDeleteProgram(context.mesh_program_id);
+    glDeleteProgram(context.shadow_program_id);
     glDeleteProgram(context.sprite_program_id);
     glDeleteProgram(context.stylebox_program_id);
     glDeleteProgram(context.gizmo_program_id);
